@@ -31,3 +31,4 @@ out/
 *.bck.*
 **/.DS_Store
 .DS_Store
+.task

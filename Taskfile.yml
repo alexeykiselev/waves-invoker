@@ -1,0 +1,55 @@
+# https://taskfile.dev
+
+version: "3"
+
+vars:
+  NAME: "waves-invoker"
+
+  OSES: ["darwin", "linux", "windows"]
+  ARCHS: ["amd64", "arm64"]
+
+  VERSION:
+    sh: git describe --tags --always --dirty
+
+tasks:
+  clean:
+    desc: Cleanup build artefacts.
+    cmds:
+      - rm -rf build/
+      - go mod tidy
+    silent: true
+
+  vendor:
+    desc: Downloads all dependencies in vendor directory.
+    cmds:
+      - go mod vendor
+      - go mod tidy
+    silent: true
+
+  lint:
+    desc: Runs set of linters on source code.
+    cmds:
+      - go vet ./...
+      - golangci-lint run -c .golangci.yml
+    silent: true
+
+  test:
+    desc: Run tests.
+    cmds:
+      - go test -cover ./...
+
+  build:
+    desc: Builds the binaries for all platforms and architectures.
+    cmds:
+      - echo "Building '{{.NAME}}' version {{.VERSION}}"
+      - for:
+          matrix:
+            OS:
+              ref: .OSES
+            ARCH:
+              ref: .ARCHS
+        cmd: CGO_ENABLED=0 GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go build -o build/bin/{{.ITEM.OS}}-{{.ITEM.ARCH}}/waves-invoker -ldflags="-X main.version={{.VERSION}}" invoker.go
+    silent: true
+
+  default:
+    deps: [build]
