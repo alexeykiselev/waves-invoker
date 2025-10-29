@@ -22,6 +22,7 @@ tasks:
   vendor:
     desc: Downloads all dependencies in vendor directory.
     cmds:
+      - go mod tidy
       - go mod vendor
       - go mod tidy
     silent: true

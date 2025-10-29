@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexeykiselev/waves-invoker/internal"
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,26 @@ func TestIsValidFunctionName(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%d", i+1), func(t *testing.T) {
 			assert.Equal(t, test.err, internal.CheckIdentifier(test.s))
+		})
+	}
+}
+
+func TestParseTimestamp(t *testing.T) {
+	now := time.Now()
+	for i, test := range []struct {
+		s  string
+		ts time.Time
+	}{
+		{"now", time.Now()},
+		{"+5s", time.Now().Add(5 * time.Second)},
+		{"+10m", time.Now().Add(10 * time.Minute)},
+		{"10:45:00", time.Date(now.Year(), now.Month(), now.Day(), 10, 45, 0, 0, now.Location())},
+		{"15:45", time.Date(now.Year(), now.Month(), now.Day(), 15, 45, 0, 0, now.Location())},
+	} {
+		t.Run(fmt.Sprintf("%d", i+1), func(t *testing.T) {
+			ts, err := internal.ParseTimestamp(test.s)
+			assert.NoError(t, err)
+			assert.LessOrEqual(t, test.ts.Sub(ts).Abs().Round(time.Second), time.Second)
 		})
 	}
 }

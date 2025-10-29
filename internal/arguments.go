@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ccoveille/go-safecast"
 	"github.com/mr-tron/base58"
+	"github.com/wavesplatform/gowaves/pkg/proto"
 )
 
 const (
@@ -17,6 +19,7 @@ const (
 type Argument interface {
 	Type() ArgumentType
 	SetFromString(string) error
+	ToFunctionArgument() (proto.Argument, error)
 }
 
 // IntegerArgument structure represents the integer argument of function call and holds the integer value.
@@ -48,6 +51,14 @@ func (a *IntegerArgument) Value() int {
 	return a.val
 }
 
+func (a *IntegerArgument) ToFunctionArgument() (proto.Argument, error) {
+	v, err := safecast.ToInt64(a.val)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert IntegerArgument to fucntion argument: %w", err)
+	}
+	return proto.NewIntegerArgument(v), nil
+}
+
 type BinaryArgument struct {
 	val []byte
 }
@@ -69,6 +80,10 @@ func (a *BinaryArgument) Type() ArgumentType {
 	return TypeBinary
 }
 
+func (a *BinaryArgument) ToFunctionArgument() (proto.Argument, error) {
+	return &proto.BinaryArgument{Value: a.val}, nil
+}
+
 type StringArgument struct {
 	val string
 }
@@ -84,6 +99,10 @@ func (a *StringArgument) SetFromString(s string) error {
 
 func (a *StringArgument) Type() ArgumentType {
 	return TypeString
+}
+
+func (a *StringArgument) ToFunctionArgument() (proto.Argument, error) {
+	return proto.NewStringArgument(a.val), nil
 }
 
 type BooleanArgument struct {
@@ -105,6 +124,10 @@ func (a *BooleanArgument) SetFromString(s string) error {
 
 func (a *BooleanArgument) Type() ArgumentType {
 	return TypeBoolean
+}
+
+func (a *BooleanArgument) ToFunctionArgument() (proto.Argument, error) {
+	return &proto.BooleanArgument{Value: a.val}, nil
 }
 
 type ListArgumen struct {
@@ -136,6 +159,18 @@ func (a *ListArgumen) Type() ArgumentType {
 	return TypeList
 }
 
+func (a *ListArgumen) ToFunctionArgument() (proto.Argument, error) {
+	items := make([]proto.Argument, len(a.val))
+	for i, v := range a.val {
+		var err error
+		items[i], err = v.ToFunctionArgument()
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert item %d of ListArgument to funcion argument: %w", i, err)
+		}
+	}
+	return &proto.ListArgument{Items: items}, nil
+}
+
 // ParseArgument function tries to build an argument from a given string.
 // The string should be of two parts: the argument type and a value part separated by ":".
 func ParseArgument(s string) (Argument, error) {
@@ -162,6 +197,19 @@ func ParseArgument(s string) (Argument, error) {
 		return nil, err
 	}
 	return arg, nil
+}
+
+// ParseArguments creates slice of Arguments from slice of strings.
+func ParseArguments(args []string) ([]Argument, error) {
+	r := make([]Argument, len(args))
+	for i, arg := range args {
+		var err error
+		r[i], err = ParseArgument(arg)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse arguments: %w", err)
+		}
+	}
+	return r, nil
 }
 
 func isQuoted(s string) bool {

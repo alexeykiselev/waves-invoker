@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 
 	"github.com/alexeykiselev/waves-invoker/internal"
+	"github.com/ccoveille/go-safecast"
+	"github.com/wavesplatform/gowaves/pkg/crypto"
+	"github.com/wavesplatform/gowaves/pkg/proto"
 )
 
 var version = "0.0.0"
@@ -45,7 +51,7 @@ func run() error {
 	flag.Var(&args, "arg", "Function argument in format <type>:<value>, can be repeated")
 	flag.Var(&payments, "payment", "Payment in format <amount>:<asset-id>, e.g. 100000:WAVES. Can be repeated.")
 	flag.Int64Var(&fee, "fee", defaultFee, "Transaction fee in wavelets (default: 100000 = 0.001 WAVES)")
-	flag.StringVar(&timestamp, "timestamp", "", "Transaction timestamp (default: current time)")
+	flag.StringVar(&timestamp, "timestamp", "now", "Transaction timestamp. Can be absolute in time only format (13:23:37) or relative (+5s, +10m, +1h).")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose logging")
 	flag.BoolVar(&dryRun, "dry-run", false, "Build and print the transaction without broadcasting")
 	flag.BoolVar(&showHelp, "help", false, "Show this help message and exit")
@@ -64,27 +70,44 @@ func run() error {
 		slog.Info("Waves Invoker", "version", version)
 		return nil
 	}
-	if accountSK == "" {
-		return internal.ErrNoPrivateKey
+	nu, err := internal.CheckURL(nodeURL)
+	if err != nil {
+		return err
 	}
-	if contractAddress == "" {
-		return internal.ErrNoDApp
+	sk, err := crypto.NewSecretKeyFromBase58(accountSK)
+	if err != nil {
+		return fmt.Errorf("ivalid private key: %w", err)
+	}
+	rcp, err := proto.NewRecipientFromString(contractAddress)
+	if err != nil {
+		return fmt.Errorf("invalid recipient contract address or alias %q: %w", contractAddress, err)
 	}
 	if err := internal.CheckIdentifier(function); err != nil {
 		return errors.Join(internal.ErrInvalidFunction, err)
 	}
-	if function == "" {
-		return internal.ErrInvalidFunction
+	as, err := internal.ParseArguments(args)
+	if err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
 	}
+	call, err := internal.BuildFunctionCall(function, as)
+	if err != nil {
+		return fmt.Errorf("failed to build function call:  %w", err)
+	}
+	pmts, err := internal.ParsePayments(payments)
+	if err != nil {
+		return fmt.Errorf("invalid payments: %w", err)
+	}
+	f, err := safecast.ToUint64(fee)
+	if err != nil {
+		return fmt.Errorf("invalid fee: %w", err)
+	}
+	ts, err := internal.ParseTimestamp(timestamp)
+	if err != nil {
+		return fmt.Errorf("invalid timestam: %w", err)
+	}
+	ctx, done := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer done()
 
-	// Create and run the invoker.
-	/* invoker, err := internal.NewInvoker(nodeURL, accountSK)
-	if err != nil {
-		return err
-	}
-	err = invoker.Invoke(contractAddress, function, args, payments, fee, timestamp, dryRun)
-	if err != nil {
-		return err
-	} */
-	return nil
+	// Create and run the invoke.
+	return internal.Invoke(ctx, nu, sk, rcp, call, pmts, f, ts)
 }
