@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 var version = "0.0.0"
 
 const (
-	defaultFee = 10000
+	defaultFee = 50000
 )
 
 func main() {
@@ -32,6 +33,7 @@ func run() error {
 	// Parse command line parameters.
 	var (
 		nodeURL         string
+		scheme          string
 		accountSK       string
 		contractAddress string
 		function        string
@@ -45,12 +47,13 @@ func run() error {
 		showVersion     bool
 	)
 	flag.StringVar(&nodeURL, "node", "http://localhost:6869", "Node REST API endpoint")
+	flag.StringVar(&scheme, "scheme", "", "Blockchain scheme, not set by default and will be requested from a node")
 	flag.StringVar(&accountSK, "private-key", "", "Base58-encoded private key of the sender account")
 	flag.StringVar(&contractAddress, "dapp", "", "Target dApp address or alias")
 	flag.StringVar(&function, "func", "", "Function name to invoke")
 	flag.Var(&args, "arg", "Function argument in format <type>:<value>, can be repeated")
 	flag.Var(&payments, "payment", "Payment in format <amount>:<asset-id>, e.g. 100000:WAVES. Can be repeated.")
-	flag.Int64Var(&fee, "fee", defaultFee, "Transaction fee in wavelets (default: 100000 = 0.001 WAVES)")
+	flag.Int64Var(&fee, "fee", defaultFee, "Transaction fee in wavelets (default: 0.005 WAVES)")
 	flag.StringVar(&timestamp, "timestamp", "now", "Transaction timestamp. Can be absolute in time only format (13:23:37) or relative (+5s, +10m, +1h).")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose logging")
 	flag.BoolVar(&dryRun, "dry-run", false, "Build and print the transaction without broadcasting")
@@ -74,6 +77,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	sch := internal.ExtractSchemeOrZero(scheme)
 	sk, err := crypto.NewSecretKeyFromBase58(accountSK)
 	if err != nil {
 		return fmt.Errorf("ivalid private key: %w", err)
@@ -105,9 +109,33 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("invalid timestam: %w", err)
 	}
+
 	ctx, done := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer done()
 
+	cl, err := internal.CreateClient(nu)
+	if err != nil {
+		return fmt.Errorf("failed to create node client: %w", err)
+	}
+	if sch == 0 {
+		var gsErr error
+		sch, gsErr = internal.GetScheme(ctx, cl)
+		if gsErr != nil {
+			return fmt.Errorf("failed to get blockchain scheme: %w", err)
+		}
+	}
 	// Create and run the invoke.
-	return internal.Invoke(ctx, nu, sk, rcp, call, pmts, f, ts)
+	inv, err := internal.CreateInvocation(sch, sk, rcp, call, pmts, f, ts)
+	if err != nil {
+		return fmt.Errorf("failed to create invocation transaction: %w", err)
+	}
+	if dryRun {
+		js, err := json.Marshal(inv)
+		if err != nil {
+			return fmt.Errorf("failed to serialize invocation transaction: %w", err)
+		}
+		fmt.Fprintln(os.Stdout, string(js))
+		return nil
+	}
+	return internal.Invoke(ctx, cl, inv)
 }

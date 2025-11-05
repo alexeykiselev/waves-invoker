@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ccoveille/go-safecast"
+	"github.com/wavesplatform/gowaves/pkg/proto"
 )
 
 var (
@@ -49,6 +50,10 @@ func isReserved(s string) bool {
 }
 
 func CheckURL(s string) (*url.URL, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, errors.New("empty node URL")
+	}
 	if !strings.Contains(s, "//") {
 		s = "//" + s
 	}
@@ -67,6 +72,14 @@ func CheckURL(s string) (*url.URL, error) {
 		return nil, fmt.Errorf("unsupported URL scheme %q", u.Scheme)
 	}
 	return u, nil
+}
+
+func ExtractSchemeOrZero(s string) proto.Scheme {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return proto.Scheme(0)
+	}
+	return s[0]
 }
 
 func ParseTimestamp(s string) (time.Time, error) {
