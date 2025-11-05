@@ -19,7 +19,7 @@ import (
 var version = "0.0.0"
 
 const (
-	defaultFee = 50000
+	defaultFee = 500000
 )
 
 func main() {
